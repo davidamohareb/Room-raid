@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Room Raid</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#1f5a54">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;700;800&display=swap">
+<style>
+:root{--teal:#1f5a54;--ink:#17191c;--mint:#5de0b5;--red:#d63324;--sand:#f3e9da}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;font:500 16px/1.45 Saira,Roboto,system-ui,sans-serif;color:#fff;background:var(--teal);user-select:none;-webkit-user-select:none;touch-action:none}
+body.live{background:transparent}
+canvas#view,video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#ui{position:fixed;inset:0;overflow:hidden}
+[hidden]{display:none!important}
+button{font:700 17px/1.1 Saira,Roboto,sans-serif;border:0;border-radius:12px;padding:15px 18px;min-height:50px;color:#fff;background:var(--ink)}
+button:active{transform:scale(.96)}button:disabled{opacity:.45}
+button.main{background:var(--red)}button.light{background:var(--sand);color:var(--ink)}
+.sheet{position:absolute;left:0;right:0;bottom:0;padding:20px 20px 26px;background:var(--ink);border-radius:20px 20px 0 0;display:grid;gap:12px;max-width:560px;margin:auto}
+.sheet h2{margin:0;font-size:24px;line-height:1.1}.sheet p{margin:0;color:#d6d9dd}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#home{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between}
+#home header{padding:34px 22px 0}
+h1{font-size:58px;line-height:.92;margin:0;font-weight:800;letter-spacing:-1px}
+#home header p{margin:10px 0 0;max-width:22em;font-size:17px}
+label.pick{display:flex;justify-content:space-between;align-items:center;gap:12px}
+select{font:700 16px Saira,Roboto,sans-serif;color:var(--ink);background:var(--sand);border:0;border-radius:10px;padding:11px;min-height:46px}
+.hud>*{position:absolute}
+.box{background:rgba(23,25,28,.82);border-radius:11px;padding:8px 12px;font-weight:700;line-height:1.15}
+#hp{left:12px;top:14px;width:122px}#hp i{display:block;height:8px;border-radius:4px;background:#50555c;margin-top:6px;overflow:hidden}#hp b{display:block;height:100%;width:100%;background:var(--mint)}
+#mid{left:50%;top:14px;transform:translateX(-50%);text-align:center;min-width:84px}#mid small{font-size:13px;font-weight:500}
+#ammo{right:12px;top:14px;text-align:right;min-width:92px}#ammo span{font-size:24px}
+#pause{right:12px;top:78px;width:50px;padding:0;background:rgba(23,25,28,.82)}
+#cross{left:50%;top:50%;width:44px;height:44px;margin:-22px}
+#cross.hit circle,#cross.hit path{stroke:#ff4a38}
+#fire,#reload,#duck{border-radius:50%;padding:0;border:3px solid #fff;touch-action:none}
+#fire{right:22px;bottom:44px;width:104px;height:104px;font-size:24px;background:var(--red)}
+#reload{left:22px;bottom:44px;width:88px;height:88px;background:rgba(23,25,28,.85)}
+#reload.need{background:#e9a51c;color:var(--ink)}
+#duck{left:22px;bottom:148px;width:74px;height:74px;background:rgba(23,25,28,.85)}
+#msg{left:20px;right:20px;top:24%;text-align:center;font-size:30px;font-weight:800;line-height:1.1;text-shadow:0 2px 8px #000;pointer-events:none;transition:opacity .25s;opacity:0}
+#warn{position:absolute;left:20px;right:20px;top:138px;background:#ffcf4a;color:#2a2000;border-radius:12px;padding:11px 14px;text-align:center;font-weight:700}
+#hurt{position:absolute;inset:0;border:26px solid #e02a1a;opacity:0;pointer-events:none}
+.arrow{position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<video id="cam" playsinline muted hidden></video>
+<canvas id="view"></canvas>
+<div id="ui">
+  <section id="home">
+    <header><h1>Room<br>Raid</h1><p>Robots are breaking into your room. Grab your furniture for cover.</p></header>
+    <div class="sheet">
+      <p id="status">Loading…</p>
+      <label class="pick">Room size <select id="size"><option value="2.4">Small</option><option value="3.2" selected>Medium</option><option value="4.5">Large</option></select></label>
+      <button class="main" id="play" disabled>Play in my room</button>
+      <button class="light" id="practice" disabled>Practice without walking</button>
+      <p id="best"></p>
+    </div>
+  </section>
+
+  <div class="hud" id="hud" hidden>
+    <div class="box" id="hp"><span>Health 100</span><i><b></b></i></div>
+    <div class="box" id="mid"><span>Wave 1</span><br><small>0</small></div>
+    <div class="box" id="ammo">Ammo<br><span>12</span>/12</div>
+    <button id="pause" aria-label="Pause">II</button>
+    <button id="reload">Reload</button><button id="duck" hidden>Duck</button><button id="fire">Fire</button>
+  </div>
+  <div class="hud"><svg id="cross" viewBox="0 0 44 44" hidden fill="none" stroke="#fff" stroke-width="2.5"><circle cx="22" cy="22" r="13"/><path d="M22 2v11M22 31v11M2 22h11M31 22h11"/><circle cx="22" cy="22" r="1.6" fill="#ff4a38" stroke="none"/></svg><div id="msg"></div></div>
+  <div id="arrows"></div><div id="hurt"></div><div id="warn" hidden></div>
+
+  <section class="sheet" id="setup" hidden>
+    <h2></h2><p></p>
+    <div class="row"><button class="light" id="s2"></button><button class="main" id="s1"></button></div>
+  </section>
+  <section class="sheet" id="menu" hidden>
+    <h2></h2><p></p>
+    <button class="main" id="resume"></button>
+    <button class="light" id="remark">Mark furniture again</button>
+    <button class="light" id="depthBtn"></button>
+    <button class="light" id="quit">Quit</button>
+  </section>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ---------- Easy settings to tune ---------- */
+const TUNE = {
+  magazine: 12, reloadTime: 1.4, bodyDamage: 40, headDamage: 100,
+  bulletSpeed: 4.5, bulletSpeedPerWave: 0.35, bulletDamage: 12,
+  playRadius: 1.6, healBetweenWaves: 25
+};
+
+const $ = id => document.getElementById(id);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
+const store = { get(k) { try { return +localStorage.getItem(k) || 0 } catch { return 0 } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
+
+/* ---------- Scene ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.02, 60);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7560, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.6); sun.position.set(1.5, 4, 2); scene.add(sun);
+function resize() { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix() }
+addEventListener('resize', resize); resize();
+
+const metal = (c, r = .42, m = .75) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+const mats = { shell: metal(0x8b97a5), dark: metal(0x2b3038, .5), plate: metal(0xc4582c, .5, .4), joint: metal(0x15181c, .35) };
+const geoCache = {};
+function rbox(w, h, d, r = .02) { const k = [w, h, d, r].join(); return geoCache[k] ||= new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.1, h / 2.1, d / 2.1)) }
+function cyl(r, h, r2 = r) { const k = 'c' + [r, h, r2].join(); return geoCache[k] ||= new THREE.CylinderGeometry(r2, r, h, 16) }
+function part(parent, geo, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m }
+function node(parent, x = 0, y = 0, z = 0) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g }
+
+/* ---------- Robot model (feet at y=0, faces +z) ---------- */
+function buildRobot() {
+  const g = new THREE.Group(), visor = new THREE.MeshStandardMaterial({ color: 0x300804, emissive: 0xff3d1c, emissiveIntensity: 1.4 });
+  const r = { g, visor };
+  r.hips = node(g, 0, .93, 0);
+  part(r.hips, rbox(.26, .13, .18, .04), mats.dark);
+  r.torso = node(r.hips, 0, .06, 0);
+  part(r.torso, cyl(.075, .14), mats.joint, 0, .05, 0);
+  part(r.torso, rbox(.4, .34, .25, .07), mats.shell, 0, .27, 0);
+  part(r.torso, rbox(.27, .19, .06, .03), mats.plate, 0, .3, .115);
+  part(r.torso, rbox(.1, .035, .02, .01), visor, 0, .3, .148);
+  part(r.torso, rbox(.28, .26, .1, .04), mats.dark, 0, .28, -.15);
+  part(r.torso, cyl(.045, .08), mats.joint, 0, .47, 0);
+  r.head = node(r.torso, 0, .5, 0);
+  for (const m of [part(r.head, rbox(.21, .22, .23, .07), mats.shell, 0, .11, 0), part(r.head, rbox(.18, .06, .04, .02), visor, 0, .125, .108),
+    part(r.head, rbox(.13, .05, .05, .02), mats.dark, 0, .035, .1), part(r.head, cyl(.035, .25), mats.dark, 0, .11, 0), part(r.head, cyl(.005, .14), mats.joint, .08, .28, -.05)]) m.userData.head = true;
+  r.head.children[3].rotation.z = Math.PI / 2;
+  r.arms = node(r.torso, 0, .37, 0);
+  for (const s of [-1, 1]) {
+    part(r.torso, rbox(.15, .13, .18, .05), mats.plate, s * .255, .4, 0);
+    const sh = node(r.arms, s * .25, 0, 0); sh.rotation.order = 'YXZ';
+    part(sh, rbox(.085, .26, .09, .035), mats.dark, 0, -.13, 0);
+    const el = node(sh, 0, -.26, 0);
+    part(el, new THREE.SphereGeometry(.05, 14, 10), mats.joint);
+    part(el, rbox(.09, .24, .1, .035), mats.shell, 0, -.13, 0);
+    part(el, rbox(.075, .08, .075, .025), mats.joint, 0, -.28, 0);
+    if (s < 0) { r.sR = sh; r.eR = el } else { r.sL = sh; r.eL = el }
+  }
+  const gun = node(r.eR, 0, -.33, .04);          // barrel points along -y of the forearm
+  part(gun, rbox(.055, .34, .09, .02), mats.joint, 0, -.05, .02);
+  part(gun, cyl(.018, .16), mats.shell, 0, -.28, .03);
+  part(gun, rbox(.02, .16, .02, .008), visor, .03, -.08, .03);
+  r.muzzle = node(gun, 0, -.38, .03);
+  r.legs = [-1, 1].map(s => {
+    const th = node(r.hips, s * .095, -.03, 0);
+    part(th, rbox(.12, .38, .14, .045), mats.shell, 0, -.2, 0);
+    const kn = node(th, 0, -.42, 0);
+    part(kn, new THREE.SphereGeometry(.058, 14, 10), mats.joint); part(kn, rbox(.09, .1, .05, .02), mats.plate, 0, 0, .06);
+    part(kn, rbox(.1, .36, .12, .04), mats.dark, 0, -.2, 0);
+    const ft = node(kn, 0, -.42, 0); part(ft, rbox(.12, .07, .25, .03), mats.joint, 0, -.02, .04);
+    return { th, kn, ft };
+  });
+  r.stand = 1; r.lift = 0; r.phase = rnd(0, 6);
+  poseRobot(r, 0, 0);
+  return r;
+}
+function poseRobot(r, walk, pitch) {
+  const h = lerp(.44, .93, r.stand), base = Math.acos(clamp((h - .09) / .84, -1, 1));
+  r.hips.position.y = h + Math.abs(Math.sin(r.phase)) * .025 * walk;
+  r.legs.forEach((l, i) => {
+    const sw = Math.sin(r.phase + i * Math.PI) * walk, k = Math.max(0, Math.cos(r.phase + i * Math.PI)) * walk;
+    l.th.rotation.x = -base - sw * .5 - k * .25; l.kn.rotation.x = base * 2 + k * .8; l.ft.rotation.x = -base + sw * .5 - k * .5;
+  });
+  r.torso.rotation.x = (1 - r.stand) * .45 + walk * .08;
+  r.head.rotation.x = -(1 - r.stand) * .4;
+  r.arms.rotation.x = -r.torso.rotation.x - pitch;
+  const up = lerp(.55, 1, r.lift);
+  r.sR.rotation.set(-1.15 * up, .12, 0); r.eR.rotation.x = -(Math.PI / 2 - 1.15) * up;
+  r.sL.rotation.set(-1.05 * up, -.75, 0); r.eL.rotation.x = -.5 * up;
+}
+
+/* ---------- Player gun ---------- */
+const gun = new THREE.Group(), gunIn = node(gun, .062, -.115, -.33); scene.add(gun); gun.visible = false;
+const gm = { body: metal(0x23272d, .38), slide: metal(0x4b535d, .3, .9), skin: new THREE.MeshStandardMaterial({ color: 0x4d3a2a, roughness: .9 }), dot: new THREE.MeshBasicMaterial({ color: 0x5de0b5 }) };
+const slide = node(gunIn, 0, .022, 0);
+part(slide, rbox(.03, .034, .2, .006), gm.slide, 0, 0, -.02);
+for (let i = 0; i < 5; i++) part(slide, rbox(.032, .024, .003, .001), gm.body, 0, 0, .045 + i * .007);
+part(slide, rbox(.004, .008, .005, .001), gm.dot, 0, .02, -.112);
+for (const s of [-1, 1]) part(slide, rbox(.007, .009, .006, .001), gm.body, s * .008, .02, .072);
+const brl = part(slide, cyl(.008, .03), gm.body, 0, 0, -.128); brl.rotation.x = Math.PI / 2;
+part(gunIn, rbox(.028, .022, .17, .005), gm.body, 0, -.004, -.025);
+const grip = node(gunIn, 0, -.05, .055); grip.rotation.x = -.25; part(grip, rbox(.03, .1, .045, .008), gm.body);
+const mag = part(grip, rbox(.022, .1, .032, .004), gm.slide, 0, -.012, 0);
+const guard = part(gunIn, new THREE.TorusGeometry(.016, .003, 8, 18), gm.body, 0, -.024, .012); guard.rotation.y = Math.PI / 2;
+const hand = node(grip, 0, -.005, 0);
+part(hand, rbox(.05, .075, .035, .014), gm.skin, .008, 0, .028);
+for (let i = 0; i < 3; i++) part(hand, rbox(.05, .02, .03, .009), gm.skin, -.002, .012 - i * .021, -.028);
+part(hand, rbox(.014, .02, .06, .007), gm.skin, -.022, .035, -.005);
+const arm = part(hand, new THREE.CapsuleGeometry(.032, .2, 6, 14), gm.skin, .03, -.05, .15); arm.rotation.x = 1.15;
+const muzzle = node(gunIn, 0, .022, -.15);
+const flash = part(muzzle, new THREE.IcosahedronGeometry(.02, 0), new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true }), 0, 0, -.015); flash.visible = false;
+const flashLight = new THREE.PointLight(0xffb347, 0, 5); scene.add(flashLight);
+gun.traverse(o => { if (o.isMesh) { o.material.transparent = true; o.renderOrder = 1000; o.frustumCulled = false } });
+// Clears depth first, so real walls never cut into the gun in your hand
+const wipe = part(scene, new THREE.PlaneGeometry(.001, .001), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+wipe.renderOrder = 999; wipe.frustumCulled = false;
+wipe.onBeforeRender = () => { renderer.state.buffers.depth.setMask(true); renderer.clearDepth() };
+
+/* ---------- Real-world depth: hides robots behind real objects ---------- */
+const depth = { ok: false, on: true, info: null, tex: null, half: null };
+const depthMat = new THREE.ShaderMaterial({
+  uniforms: { map: { value: null }, uvM: { value: new THREE.Matrix4() } }, colorWrite: false, depthFunc: THREE.AlwaysDepth,
+  vertexShader: `varying vec2 v;varying vec2 p;void main(){v=vec2(position.x*.5+.5,.5-position.y*.5);p=vec2(projectionMatrix[2][2],projectionMatrix[3][2]);gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader: `uniform sampler2D map;uniform mat4 uvM;varying vec2 v;varying vec2 p;void main(){
+    float d=texture2D(map,(uvM*vec4(v,0.,1.)).xy).r; if(d<.05){gl_FragDepth=1.;return;}
+    d=d*1.04+.06; gl_FragDepth=clamp((-p.x*d+p.y)/d*.5+.5,0.,1.); gl_FragColor=vec4(0.);}`
+});
+const depthQuad = part(scene, new THREE.PlaneGeometry(2, 2), depthMat); depthQuad.frustumCulled = false; depthQuad.renderOrder = -100; depthQuad.visible = false;
+const halfLUT = new Uint16Array(65536); let halfScale = 0;
+function readDepth(frame, view) {
+  depth.info = null;
+  if (depth.ok && frame.getDepthInformation) { try { depth.info = frame.getDepthInformation(view) } catch {} }
+  const i = depth.info;
+  depthQuad.visible = depth.on && !!depth.tex;
+  if (!i || !i.data) return;
+  try { depth.mid = i.getDepthInMeters(.5, .5) } catch { depth.mid = 0 } // depth can only be read during a frame
+  if (halfScale !== i.rawValueToMeters) { halfScale = i.rawValueToMeters; for (let n = 0; n < 65536; n++) halfLUT[n] = THREE.DataUtils.toHalfFloat(Math.min(n * halfScale, 60)) }
+  const src = new Uint16Array(i.data);
+  if (!depth.tex || depth.tex.image.width !== i.width || depth.tex.image.height !== i.height) {
+    depth.tex?.dispose(); depth.half = new Uint16Array(i.width * i.height);
+    depth.tex = new THREE.DataTexture(depth.half, i.width, i.height, THREE.RedFormat, THREE.HalfFloatType);
+    depth.tex.minFilter = depth.tex.magFilter = THREE.LinearFilter; depthMat.uniforms.map.value = depth.tex;
+  }
+  for (let n = 0; n < depth.half.length; n++) depth.half[n] = halfLUT[src[n]];
+  depth.tex.needsUpdate = true; depthMat.uniforms.uvM.value.fromArray(i.normDepthBufferFromNormView.matrix);
+}
+
+/* ---------- Furniture you mark as cover ---------- */
+const covers = [];
+const hideMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+const crateMat = new THREE.MeshStandardMaterial({ color: 0x7b5135, roughness: .8 });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x5de0b5, transparent: true, opacity: .9 });
+function boxFrom(A, B, C, floor) {
+  const u = V(B.x - A.x, 0, B.z - A.z), w = Math.max(u.length(), .1); if (u.lengthSq() < 1e-6) u.set(1, 0, 0); u.normalize();
+  const v = V(-u.z, 0, u.x); let d = (C.x - A.x) * v.x + (C.z - A.z) * v.z; if (Math.abs(d) < .1) d = d < 0 ? -.1 : .1;
+  const top = Math.max(A.y, floor + .2), h = top - floor;
+  return { c: V(A.x + u.x * w / 2 + v.x * d / 2, floor + h / 2, A.z + u.z * w / 2 + v.z * d / 2), half: V(w / 2, h / 2, Math.abs(d) / 2), yaw: Math.atan2(-u.z, u.x) };
+}
+const UP = V(0, 1, 0), UNIT = new THREE.BoxGeometry(1, 1, 1), UNIT_E = new THREE.EdgesGeometry(UNIT);
+function placeBox(o, b) { o.position.copy(b.c); o.rotation.y = b.yaw; o.scale.copy(b.half).multiplyScalar(2) }
+function addCover(b, solid) {
+  b.mesh = new THREE.Group(); const m = part(b.mesh, UNIT, solid ? crateMat : hideMat); m.renderOrder = -50;
+  b.mesh.add(new THREE.LineSegments(UNIT_E, edgeMat)); placeBox(b.mesh, b); scene.add(b.mesh); covers.push(b);
+}
+function clearCovers() { while (covers.length) scene.remove(covers.pop().mesh) }
+const toLocal = (b, p) => p.clone().sub(b.c).applyAxisAngle(UP, -b.yaw);
+function segHit(b, a, e) { // fraction 0..1 along a->e where it enters the box, or -1
+  const s = toLocal(b, a), t = toLocal(b, e).sub(s); let lo = 0, hi = 1;
+  for (const k of ['x', 'y', 'z']) {
+    if (Math.abs(t[k]) < 1e-8) { if (Math.abs(s[k]) > b.half[k]) return -1; continue }
+    let p = (-b.half[k] - s[k]) / t[k], q = (b.half[k] - s[k]) / t[k]; if (p > q) [p, q] = [q, p];
+    lo = Math.max(lo, p); hi = Math.min(hi, q); if (lo > hi) return -1;
+  }
+  return lo;
+}
+function firstCover(a, e) { let best = -1; for (const b of covers) { const t = segHit(b, a, e); if (t >= 0 && (best < 0 || t < best)) best = t } return best }
+function pushOut(p, pad = .34) {
+  let hit = false;
+  for (const b of covers) {
+    const l = toLocal(b, p), hx = b.half.x + pad, hz = b.half.z + pad;
+    if (Math.abs(l.x) < hx && Math.abs(l.z) < hz) {
+      hit = true; if (hx - Math.abs(l.x) < hz - Math.abs(l.z)) l.x = hx * (Math.sign(l.x) || 1); else l.z = hz * (Math.sign(l.z) || 1);
+      l.applyAxisAngle(UP, b.yaw).add(b.c); p.x = l.x; p.z = l.z;
+    }
+  }
+  return hit;
+}
+
+/* ---------- Sound (all made in code) ---------- */
+let ac, noiseBuf;
+function audioOn() {
+  try {
+    ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+    if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
+  } catch {}
+}
+function out(vol, at) {
+  const g = ac.createGain(), p = ac.createStereoPanner(); let v = vol;
+  if (at) { const l = at.clone().sub(me.pos), d = l.length(); l.applyQuaternion(me.quat.clone().invert()).normalize(); p.pan.value = clamp(l.x, -1, 1) * .9; v = vol / (1 + d * .35) }
+  g.gain.value = v; g.connect(p).connect(ac.destination); return g;
+}
+function noise(dur, freq, vol, at, type = 'lowpass', end = freq * .2) {
+  if (!ac) return; const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = out(vol, at);
+  s.buffer = noiseBuf; f.type = type; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(end, t + dur);
+  const v = g.gain.value; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0005, t + dur);
+  s.connect(f).connect(g); s.start(t, Math.random() * .4, dur);
+}
+function tone(f1, f2, dur, vol, at, type = 'square', delay = 0) {
+  if (!ac) return; const t = ac.currentTime + delay, o = ac.createOscillator(), g = out(vol, at), v = g.gain.value; o.type = type;
+  o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0005, t + dur); o.connect(g); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  shot() { noise(.28, 5200, .8); tone(190, 45, .16, .6, null, 'triangle') }, dry() { tone(900, 500, .04, .12) },
+  magOut() { noise(.07, 2600, .3, null, 'bandpass') }, magIn() { noise(.06, 1500, .5, null, 'bandpass'); tone(260, 120, .06, .2) }, rack() { noise(.09, 3800, .4, null, 'bandpass') },
+  charge(p) { tone(420, 1100, .5, .12, p, 'sawtooth') }, laser(p) { tone(1500, 180, .2, .35, p, 'sawtooth'); noise(.12, 3000, .3, p) },
+  clank(p) { tone(rnd(700, 900), 240, .1, .3, p); noise(.06, 6000, .25, p, 'highpass', 3000) }, boom(p) { noise(.7, 1600, 1.3, p); tone(120, 30, .5, .8, p, 'sine') },
+  thud(p) { noise(.12, 900, .7, p) }, whiz(p) { noise(.22, 2600, .4, p, 'bandpass', 700) }, hurt() { tone(150, 60, .3, .5, null, 'sawtooth') },
+  step(p) { noise(.05, 420, .5, p) }, spawn(p) { tone(180, 900, .5, .2, p, 'sine') }, wave() { [392, 523, 659].forEach((f, i) => tone(f, f, .22, .14, null, 'triangle', i * .13)) }
+};
+const buzz = p => { try { navigator.vibrate?.(p) } catch {} };
+
+/* ---------- Player pose ---------- */
+const me = { pos: V(), quat: new THREE.Quaternion(), dir: V(0, 0, -1), proj: new THREE.Matrix4(), tracked: true };
+let floorY = -1.4, origin = V(), mode = 'home', live = false, isAR = false, roomR = 3.2;
+let reach = new Float32Array(36);                       // free distance measured in each 10-degree direction
+const binOf = (x, z) => ((Math.floor(Math.atan2(x, z) / (Math.PI / 18)) % 36) + 36) % 36;
+
+/* ---------- Effects ---------- */
+const bits = [], tracers = [];
+const sparkGeo = new THREE.BoxGeometry(.014, .014, .014), sparkMat = [0xffd36a, 0xff7a3c, 0xffffff].map(c => new THREE.MeshBasicMaterial({ color: c }));
+function sparks(p, n = 8, sp = 2) { for (let i = 0; i < n && bits.length < 160; i++) { const m = part(scene, sparkGeo, sparkMat[i % 3]); m.position.copy(p); bits.push({ m, v: V(rnd(-1, 1), rnd(-.2, 1.2), rnd(-1, 1)).multiplyScalar(sp), life: rnd(.25, .55), max: .5 }) } }
+const tracerGeo = new THREE.CylinderGeometry(.004, .004, 1, 6), tracerMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: .8 });
+function tracer(a, b) { const m = part(scene, tracerGeo, tracerMat), d = b.clone().sub(a), l = d.length(); m.position.copy(a).addScaledVector(d, .5); m.scale.y = l; m.quaternion.setFromUnitVectors(UP, d.normalize()); tracers.push({ m, life: .06 }) }
+function stepBits(dt) {
+  for (let i = bits.length; i--;) {
+    const b = bits[i]; b.life -= dt; b.v.y -= 7 * dt; b.m.position.addScaledVector(b.v, dt); if (b.w) { b.m.rotation.x += b.w.x * dt; b.m.rotation.z += b.w.z * dt }
+    if (b.m.position.y < floorY + .03) { b.m.position.y = floorY + .03; b.v.y *= -.35; b.v.x *= .6; b.v.z *= .6; if (b.w) b.w.multiplyScalar(.5) }
+    if (b.life < .3) b.m.scale.multiplyScalar(Math.max(.01, 1 - dt * 6));
+    if (b.life <= 0) { scene.remove(b.m); bits.splice(i, 1) }
+  }
+  for (let i = tracers.length; i--;) if ((tracers[i].life -= dt) <= 0) { scene.remove(tracers[i].m); tracers.splice(i, 1) }
+}
+
+/* ---------- Enemies ---------- */
+const robots = [], shots = [];
+const blobMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.6)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c) })() });
+const blobGeo = new THREE.PlaneGeometry(1, .9).rotateX(-Math.PI / 2);
+const scanned = () => reach.reduce((n, r) => n + (r > 0), 0);
+function limitAt(x, z) { if (scanned() < 8) return roomR; const r = reach[binOf(x, z)]; return r > 0 ? clamp(r - .45, 0, 5) : 0 }
+function pickSpot(nearLook) {
+  let best = null, bestS = -1e9; const look = Math.atan2(me.dir.x, me.dir.z);
+  for (let i = 0; i < 26; i++) {
+    const a = nearLook ? look + rnd(-1.1, 1.1) : rnd(-Math.PI, Math.PI), x = Math.sin(a), z = Math.cos(a), lim = limitAt(x, z); if (lim <= 0) continue;
+    const d = rnd(Math.min(1.7, lim), lim), p = V(origin.x + x * d, floorY, origin.z + z * d); pushOut(p);
+    let s = rnd(0, 1); const dm = Math.hypot(p.x - me.pos.x, p.z - me.pos.z); if (dm < 1.6) s -= (1.6 - dm) * 5;
+    for (const r of robots) if (r.g.position.distanceTo(p) < .9) s -= 2;
+    if (s > bestS) { bestS = s; best = p }
+  }
+  return best || V(origin.x + me.dir.x * 2, floorY, origin.z + me.dir.z * 2);
+}
+function coverSpot() { // a place where furniture stands between the robot and you
+  for (const b of [...covers].sort(() => Math.random() - .5)) {
+    const d = V(b.c.x - me.pos.x, 0, b.c.z - me.pos.z), l = d.length(); if (l < .9) continue; d.divideScalar(l);
+    const p = V(b.c.x, floorY, b.c.z).addScaledVector(d, .05); pushOut(p, .4);
+    const o = V(p.x - origin.x, 0, p.z - origin.z), lim = limitAt(o.x, o.z);
+    if (o.length() > Math.max(lim, 1) + .3 || robots.some(r => r.spot && r.spot.distanceTo(p) < .7)) continue;
+    if (segHit(b, V(p.x, floorY + .3, p.z), V(me.pos.x, floorY + .3, me.pos.z)) >= 0) return p;
+  }
+  return null;
+}
+function spawnRobot(wave) {
+  const r = buildRobot(); r.hp = 80 + wave * 8; r.max = r.hp; r.wave = wave; r.g.position.copy(pickSpot(Math.random() < (wave < 3 ? .85 : .5)));
+  r.blob = part(scene, blobGeo, blobMat); r.blob.renderOrder = 1; r.state = 'spawn'; r.t = .7; r.speed = rnd(.55, .8) + wave * .04; r.g.scale.set(.01, 1.4, .01);
+  r.g.rotation.y = Math.atan2(me.pos.x - r.g.position.x, me.pos.z - r.g.position.z); r.pitch = 0; r.walk = 0; r.stand = 1; r.last = 0;
+  r.g.traverse(o => { if (o.isMesh) o.userData.bot = r }); scene.add(r.g); robots.push(r); sfx.spawn(r.g.position); sparks(r.g.position.clone().setY(floorY + .8), 14, 2.4);
+}
+function goMove(r) { const c = Math.random() < .55 ? coverSpot() : null; r.spot = c || pickSpot(false); r.hide = !!c; r.state = 'move'; r.t = 6 }
+function goAim(r) { r.state = 'aim'; r.t = Math.max(.55, 1.05 - r.wave * .05); r.burst = 1 + (Math.random() < .25 + r.wave * .08) + (r.wave > 4 && Math.random() < .4); sfx.charge(r.g.position) }
+const tmp = V(), tmp2 = V();
+function stepRobot(r, dt) {
+  const p = r.g.position; r.t -= dt; let walking = 0;
+  const dx = me.pos.x - p.x, dz = me.pos.z - p.z, dist = Math.hypot(dx, dz); let face = Math.atan2(dx, dz), stand = 1, lift = .3;
+  r.visor.emissiveIntensity = lerp(r.visor.emissiveIntensity, r.state === 'aim' ? 5 : 1.4, dt * 6);
+  if (r.state === 'spawn') { const k = clamp(1 - r.t / .7, .01, 1); r.g.scale.set(k, 2 - k, k); if (r.t <= 0) { r.g.scale.set(1, 1, 1); goMove(r) } }
+  else if (r.state === 'move') {
+    tmp.set(r.spot.x - p.x, 0, r.spot.z - p.z); const l = tmp.length();
+    if (l < .12 || r.t <= 0) { if (r.hide && l < .4) { r.state = 'hide'; r.t = rnd(.9, 2.2) } else goAim(r) }
+    else {
+      tmp.divideScalar(l); const st = Math.min(l, r.speed * dt), bx = p.x, bz = p.z; p.addScaledVector(tmp, st);
+      if (pushOut(p) && Math.hypot(p.x - bx, p.z - bz) < st * .4) { p.x += -tmp.z * st; p.z += tmp.x * st; pushOut(p) } // slide around furniture
+      if (l > .8) face = Math.atan2(tmp.x, tmp.z) * 1; walking = 1; r.phase += dt * r.speed * 7;
+      if (Math.floor(r.phase / Math.PI) !== r.last) { r.last = Math.floor(r.phase / Math.PI); sfx.step(p) }
+    }
+  } else if (r.state === 'hide') { stand = 0; if (r.t <= 0) goAim(r) }
+  else if (r.state === 'aim') { lift = 1; if (r.t <= 0) { enemyFire(r); if (--r.burst > 0) r.t = .32; else { r.state = 'rest'; r.t = rnd(.3, .8) } } }
+  else if (r.state === 'rest') { lift = .8; if (r.t <= 0) { if (r.hide && Math.random() < .55) { r.state = 'hide'; r.t = rnd(.8, 1.8) } else if (Math.random() < .3) goAim(r); else goMove(r) } }
+  for (const o of robots) if (o !== r) { tmp.set(p.x - o.g.position.x, 0, p.z - o.g.position.z); const l = tmp.length(); if (l < .6 && l > .001) p.addScaledVector(tmp, (.6 - l) / l * dt * 3) }
+  if (dist < 1.1 && dist > .01) { p.x -= dx / dist * (1.1 - dist) * dt * 4; p.z -= dz / dist * (1.1 - dist) * dt * 4 }
+  let da = face - r.g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); r.g.rotation.y += da * Math.min(1, dt * 7);
+  r.stand = lerp(r.stand, stand, Math.min(1, dt * 7)); r.walk = lerp(r.walk, walking, Math.min(1, dt * 9)); r.lift = lerp(r.lift, lift, Math.min(1, dt * 8));
+  r.pitch = lerp(r.pitch, clamp(Math.atan2(me.pos.y - .08 - (p.y + 1.35 * lerp(.7, 1, r.stand)), Math.max(dist, .5)), -.8, .6), dt * 6);
+  poseRobot(r, r.walk, r.pitch * r.lift); r.blob.position.set(p.x, floorY + .006, p.z);
+}
+const orbGeo = new THREE.CapsuleGeometry(.022, .16, 4, 10).rotateX(Math.PI / 2), orbMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), haloMat = new THREE.MeshBasicMaterial({ color: 0xff5a2c, transparent: true, opacity: .45, depthWrite: false }), haloGeo = new THREE.CapsuleGeometry(.045, .2, 4, 10).rotateX(Math.PI / 2);
+function enemyFire(r) {
+  r.g.updateMatrixWorld(true); const a = r.muzzle.getWorldPosition(V()), sp = TUNE.bulletSpeed + r.wave * TUNE.bulletSpeedPerWave, e = Math.max(.03, .16 - r.wave * .015);
+  const to = me.pos.clone().add(V(rnd(-e, e), rnd(-e, e) - .08, rnd(-e, e))), m = new THREE.Group(); part(m, orbGeo, orbMat); part(m, haloGeo, haloMat);
+  const v = to.sub(a).normalize().multiplyScalar(sp); m.position.copy(a); m.lookAt(a.clone().add(v)); scene.add(m); shots.push({ m, v, life: 3.5, near: false }); sfx.laser(a); sparks(a, 4, 1);
+}
+function stepShots(dt) {
+  for (let i = shots.length; i--;) {
+    const s = shots[i], a = s.m.position.clone(), b = a.clone().addScaledVector(s.v, dt); s.life -= dt; let gone = s.life <= 0;
+    const t = firstCover(a, b);
+    if (t >= 0) { b.lerpVectors(a, b, t); sparks(b, 9); sfx.thud(b); gone = true }
+    else if (b.y < floorY) { sparks(b, 5); gone = true }
+    else { // your body: from the phone down about 35 cm
+      const seg = new THREE.Line3(a, b), q = V(me.pos.x, clamp(b.y, me.pos.y - .35, me.pos.y + .04), me.pos.z), d = seg.closestPointToPoint(q, true, tmp2).distanceTo(q);
+      if (d < .17) { gone = true; hurtMe() } else if (d < .7 && !s.near) { s.near = true; sfx.whiz(b) }
+    }
+    s.m.position.copy(b); if (gone) { scene.remove(s.m); shots.splice(i, 1) }
+  }
+}
+function killRobot(r, head) {
+  robots.splice(robots.indexOf(r), 1); scene.remove(r.blob); r.g.updateMatrixWorld(true); const list = []; r.g.traverse(o => { if (o.isMesh) list.push(o) });
+  const c = r.g.position.clone(); c.y += .9;
+  for (const o of list) { scene.attach(o); bits.push({ m: o, v: o.position.clone().sub(c).multiplyScalar(2.4).add(V(rnd(-.7, .7), rnd(.8, 2.4), rnd(-.7, .7))), w: V(rnd(-9, 9), 0, rnd(-9, 9)), life: rnd(1.1, 1.8) }) }
+  scene.remove(r.g); sparks(c, 26, 3.4); sfx.boom(c); game.kills++; game.score += head ? 150 : 100; say(head ? 'Headshot +150' : '+100', .8);
+}
+
+/* ---------- Game rules ---------- */
+const game = { hp: 100, ammo: 12, wave: 0, left: 0, score: 0, kills: 0, reload: 0, cool: 0, recoil: 0, gap: 0, hurt: 0 };
+function clearFight() { for (const r of robots) { scene.remove(r.g); scene.remove(r.blob) } robots.length = 0; for (const s of shots) scene.remove(s.m); shots.length = 0; for (const b of bits) scene.remove(b.m); bits.length = 0 }
+function newGame() {
+  clearFight(); Object.assign(game, { hp: 100, ammo: TUNE.magazine, wave: 0, left: 0, score: 0, kills: 0, reload: 0, cool: 0, recoil: 0, gap: 1.2, hurt: 0, spawnT: 0 });
+  setMode('play'); for (const c of covers) c.mesh.children[1].visible = true; edgeMat.opacity = isAR ? .35 : .8; hud();
+}
+function stepWave(dt) {
+  if (game.left === 0 && robots.length === 0) {
+    if ((game.gap -= dt) > 0) return;
+    game.wave++; game.left = 1 + game.wave; game.gap = 2.5; game.spawnT = .8;
+    if (game.wave > 1) { game.score += 200; game.hp = Math.min(100, game.hp + TUNE.healBetweenWaves) }
+    say('Wave ' + game.wave, 1.4); sfx.wave(); hud();
+  } else if (game.left > 0 && robots.length < Math.min(4, 1 + Math.floor(game.wave / 2)) && (game.spawnT -= dt) <= 0) { game.left--; game.spawnT = 1.6; spawnRobot(game.wave) }
+}
+function hurtMe() {
+  game.hp = Math.max(0, game.hp - TUNE.bulletDamage); game.hurt = 1; sfx.hurt(); buzz(120); hud();
+  if (game.hp <= 0) { const b = store.get('roomraid-best'), top = game.score > b; if (top) store.set('roomraid-best', game.score); buzz([200, 80, 200]);
+    openMenu('over', top ? 'New best score!' : 'You were hit', `Score ${game.score}. You reached wave ${game.wave} and destroyed ${game.kills} robot${game.kills === 1 ? '' : 's'}. Best: ${Math.max(b, game.score)}.`, 'Play again') }
+}
+const ray = new THREE.Raycaster();
+function shoot() {
+  if (mode !== 'play' || game.cool > 0 || game.reload > 0) return;
+  if (game.ammo <= 0) { sfx.dry(); say('Reload', .6); return }
+  game.ammo--; game.cool = .17; game.recoil = 1; flash.visible = true; flash.rotation.z = rnd(0, 6); flash.scale.setScalar(rnd(.8, 1.4)); sfx.shot(); buzz(28);
+  const from = me.pos.clone(), dir = me.dir.clone(), far = from.clone().addScaledVector(dir, 12), ct = firstCover(from, far), wall = ct < 0 ? 12 : ct * 12;
+  scene.updateMatrixWorld(); ray.set(from, dir); ray.far = wall; const h = ray.intersectObjects(robots.filter(r => r.state !== 'spawn').map(r => r.g), true)[0];
+  let end;
+  if (h) {
+    end = h.point; const r = h.object.userData.bot, head = !!h.object.userData.head; r.hp -= head ? TUNE.headDamage : TUNE.bodyDamage; sparks(end, 10); sfx.clank(end);
+    $('cross').classList.add('hit'); setTimeout(() => $('cross').classList.remove('hit'), 120); r.visor.emissiveIntensity = 8; if (r.hp <= 0) killRobot(r, head);
+  } else {
+    let d = wall; if (dir.y < 0) d = Math.min(d, (floorY - from.y) / dir.y);
+    if (isAR && depth.mid > .2) d = Math.min(d, depth.mid); // sparks land on the real wall
+    end = from.clone().addScaledVector(dir, d); if (d < 11) { sparks(end, 7, 1.4); sfx.thud(end) }
+  }
+  tracer(muzzle.getWorldPosition(V()), end); flashLight.position.copy(muzzle.getWorldPosition(tmp)); flashLight.intensity = 3; hud();
+}
+function reload() { if (mode !== 'play' || game.reload > 0 || game.ammo === TUNE.magazine) return; game.reload = TUNE.reloadTime; game.step = 0; sfx.magOut(); hud() }
+function stepGun(dt) {
+  game.cool = Math.max(0, game.cool - dt); game.recoil = Math.max(0, game.recoil - dt * 6); flashLight.intensity = Math.max(0, flashLight.intensity - dt * 40); if (game.cool < .12) flash.visible = false;
+  let dip = 0, m = 0;
+  if (game.reload > 0) {
+    game.reload -= dt; const k = 1 - Math.max(0, game.reload) / TUNE.reloadTime; dip = Math.sin(Math.min(1, k * 1.1) * Math.PI); m = k < .5 ? Math.min(1, k * 3) : Math.max(0, 1 - (k - .5) * 4);
+    if (k > .72 && game.step === 0) { game.step = 1; sfx.magIn(); buzz(20) } if (k > .9 && game.step === 1) { game.step = 2; sfx.rack() }
+    if (game.reload <= 0) { game.reload = 0; game.ammo = TUNE.magazine; hud() }
+  }
+  mag.position.y = -.012 - m * .16; mag.visible = m < .97; slide.position.z = game.recoil > .4 ? .03 : (game.ammo === 0 && game.reload === 0 ? .03 : 0);
+  const e5 = me.proj.elements, hw = .33 / (e5[0] || 3.4), hh = .33 / (e5[5] || 1.66), gs = hh / .198 * .84; gunIn.scale.setScalar(gs); // same size on every camera
+  gunIn.position.set(hw * .52 - dip * .015, -hh * .56 + game.recoil * .012 + Math.sin(performance.now() / 900) * .0015, -.33 + game.recoil * .03);
+  gunIn.rotation.set(game.recoil * .22 + dip * .5, .1 + dip * .25, dip * -.45);
+  gun.position.copy(me.pos); gun.quaternion.copy(me.quat);
+}
+
+/* ---------- Screen: numbers, arrows, messages ---------- */
+function hud() {
+  $('hp').firstChild.textContent = 'Health ' + game.hp; $('hp').querySelector('b').style.cssText = `width:${game.hp}%;background:${game.hp < 35 ? '#ff5a3c' : 'var(--mint)'}`;
+  $('mid').firstChild.textContent = 'Wave ' + Math.max(1, game.wave); $('mid').querySelector('small').textContent = game.score + ' pts';
+  $('ammo').querySelector('span').textContent = game.reload > 0 ? '…' : game.ammo; $('ammo').lastChild.textContent = '/' + TUNE.magazine; $('reload').classList.toggle('need', game.ammo <= 3 && game.reload <= 0);
+}
+let sayT = 0; function say(t, s = 1) { $('msg').textContent = t; $('msg').style.opacity = 1; sayT = s }
+const arrows = Array.from({ length: 4 }, () => { $('arrows').insertAdjacentHTML('beforeend', '<svg class="arrow" viewBox="0 0 34 34" hidden><path d="M31 17 7 5l5 12-5 12z" fill="#ff3b30" stroke="#fff" stroke-width="2"/></svg>'); const e = $('arrows').lastElementChild; return e });
+function drawArrows() {
+  const inv = me.quat.clone().invert(), W = innerWidth, H = innerHeight, e = me.proj.elements;
+  arrows.forEach((el, i) => {
+    const r = robots[i]; let show = false;
+    if (r && mode === 'play') {
+      tmp.copy(r.g.position); tmp.y += 1; tmp.sub(me.pos).applyQuaternion(inv); const x = tmp.x * e[0] / Math.max(.01, -tmp.z), y = tmp.y * e[5] / Math.max(.01, -tmp.z);
+      if (tmp.z > -.05 || Math.abs(x) > 1.05 || Math.abs(y) > 1.1) {
+        show = true; const a = Math.atan2(-tmp.y * .6, tmp.x), px = W / 2 + Math.cos(a) * (W / 2 - 26), py = H * .47 + Math.sin(a) * H * .22; el.style.transform = `translate(${px}px,${py}px) rotate(${a}rad)`;
+      }
+    }
+    el.toggleAttribute('hidden', !show);
+  });
+}
+function warn(t) { $('warn').hidden = !t; if (t) $('warn').textContent = t }
+function setMode(m) {
+  mode = m; $('home').hidden = m !== 'home'; $('hud').hidden = m !== 'play'; $('cross').toggleAttribute('hidden', !['play', 'cover', 'floor'].includes(m)); $('setup').hidden = !['floor', 'scan', 'cover'].includes(m);
+  $('menu').hidden = !['paused', 'over'].includes(m); gun.visible = ['play', 'paused', 'over'].includes(m); $('duck').hidden = isAR; warn(''); reticle.visible = false; ghost.visible = false; if (m !== 'play') holding = false;
+}
+function openMenu(m, h, p, b) { setMode(m); $('menu').querySelector('h2').textContent = h; $('menu').querySelector('p').textContent = p; $('resume').textContent = b; $('remark').hidden = !isAR; $('depthBtn').hidden = !depth.ok; depthLabel() }
+const depthLabel = () => $('depthBtn').textContent = 'Hide robots behind real objects: ' + (depth.on ? 'on' : 'off');
+
+/* ---------- Setup steps: floor, room scan, furniture ---------- */
+const reticle = part(scene, new THREE.RingGeometry(.035, .05, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x5de0b5, depthTest: false, transparent: true })); reticle.visible = false; reticle.renderOrder = 900;
+const ghost = new THREE.Group(); part(ghost, UNIT, new THREE.MeshBasicMaterial({ color: 0x5de0b5, transparent: true, opacity: .28, depthWrite: false, depthTest: false })); ghost.add(new THREE.LineSegments(UNIT_E, new THREE.LineBasicMaterial({ color: 0x5de0b5, depthTest: false }))); scene.add(ghost); ghost.visible = false;
+let hitP = null, hitUp = false, aimP = null, corners = [], hitSource = null, scanTick = 0;
+function setupText(h, p, a, b) { $('setup').querySelector('h2').textContent = h; $('setup').querySelector('p').textContent = p; $('s1').textContent = a; $('s2').textContent = b || ''; $('s2').hidden = !b }
+function startFloor() { clearFight(); clearCovers(); corners = []; reach.fill(0); setMode('floor'); setupText('Find your floor', 'Stand in the middle of your free space. Move the phone slowly, then point the crosshair at the floor.', 'Set floor') }
+function startScan() { setMode('scan'); setupText('Show me the room', 'Turn around slowly in a full circle, holding the phone upright.', 'Continue') }
+function startCover() { setMode('cover'); corners = []; coverText() }
+function coverText() {
+  const n = covers.length, c = corners.length;
+  setupText(c ? `Corner ${c + 1} of 3` : n ? `${n} piece${n > 1 ? 's' : ''} marked` : 'Mark your cover',
+    c === 0 ? 'Point at a corner of a table or sofa top, then tap Mark corner. Mark things you can crouch behind.' : c === 1 ? 'Now point at the next corner along the same edge.' : 'Last one: point at the opposite edge until the green box fits.',
+    'Mark corner', c ? 'Undo' : 'Start game');
+}
+function stepSetup(frame, view) {
+  hitP = null; hitUp = false;
+  if (hitSource) { const r = frame.getHitTestResults(hitSource)[0], p = r?.getPose(renderer.xr.getReferenceSpace()); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); hitP = V().setFromMatrixPosition(m); hitUp = m.elements[5] > .9 } }
+  if (!hitP && depth.info) { try { const z = depth.info.getDepthInMeters(.5, .5); if (z > .15 && z < 6) hitP = me.pos.clone().addScaledVector(me.dir, z) } catch {} }
+  aimP = hitP;
+  if (mode === 'floor') { const ok = hitP && hitP.y < me.pos.y - .45; aimP = ok ? hitP : null; $('s1').disabled = !ok }
+  else if (mode === 'scan') {
+    if (depth.info && ++scanTick % 3 === 0) {
+      const e = view.projectionMatrix, best = {};
+      for (const x of [.1, .3, .5, .7, .9]) for (const y of [.15, .3, .45, .6, .75]) {
+        let z = 0; try { z = depth.info.getDepthInMeters(x, y) } catch {} if (z < .3 || z > 8) continue;
+        tmp.set((2 * x - 1 + e[8]) / e[0] * z, (1 - 2 * y + e[9]) / e[5] * z, -z).applyQuaternion(me.quat).add(me.pos); const h = tmp.y - floorY; if (h < .3 || h > 2.2) continue;
+        const X = tmp.x - origin.x, Z = tmp.z - origin.z, b = binOf(X, Z); best[b] = Math.max(best[b] || 0, Math.hypot(X, Z));
+      }
+      for (const b in best) reach[b] = reach[b] ? lerp(reach[b], best[b], .15) : best[b];
+    }
+    const pc = Math.round(scanned() / 36 * 100); $('s1').disabled = false; $('s1').textContent = pc >= 85 ? 'Continue' : `Continue (${pc}% seen)`;
+  } else if (mode === 'cover') {
+    if (corners.length && me.dir.y < -.05 && me.pos.y > corners[0].y + .05) { const t = (corners[0].y - me.pos.y) / me.dir.y; aimP = t < 6 ? me.pos.clone().addScaledVector(me.dir, t) : null } // stay level with the first corner
+    $('s1').disabled = !aimP; ghost.visible = !!(corners.length && aimP);
+    if (ghost.visible) placeBox(ghost, corners.length === 1 ? boxFrom(corners[0], aimP, corners[0], floorY) : boxFrom(corners[0], corners[1], aimP, floorY));
+  }
+  reticle.visible = !!aimP && mode !== 'scan'; if (aimP) reticle.position.copy(aimP);
+}
+$('s1').onclick = () => {
+  if (mode === 'floor' && aimP) { floorY = aimP.y; origin.set(me.pos.x, floorY, me.pos.z); buzz(30); depth.ok ? startScan() : startCover() }
+  else if (mode === 'scan') startCover();
+  else if (mode === 'cover' && aimP) { corners.push(aimP.clone()); buzz(30); if (corners.length === 3) { addCover(boxFrom(...corners, floorY)); corners = [] } coverText() }
+};
+$('s2').onclick = () => { if (corners.length) { corners.pop(); coverText() } else newGame() };
+
+/* ---------- Buttons ---------- */
+let holding = false, ducking = false;
+const press = (id, d, u) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); d() }); if (u) for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, u) };
+press('fire', () => { holding = true; shoot(); game.cool = Math.max(game.cool, .17); holdT = .32 }, () => holding = false); let holdT = 0;
+press('reload', reload); press('duck', () => ducking = true, () => ducking = false);
+$('pause').onclick = () => openMenu('paused', 'Paused', 'Look around before you start moving again.', 'Resume');
+$('resume').onclick = () => { if (mode === 'over') newGame(); else { setMode('play'); hud() } };
+$('remark').onclick = startFloor; $('depthBtn').onclick = () => { depth.on = !depth.on; depthLabel() };
+$('quit').onclick = goHome; $('ui').addEventListener('beforexrselect', e => e.preventDefault()); addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Start and stop ---------- */
+let session = null;
+$('play').onclick = async () => {
+  audioOn(); $('play').disabled = true; $('status').textContent = 'Starting the camera…';
+  try {
+    const s = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local', 'hit-test', 'dom-overlay'], optionalFeatures: ['depth-sensing'], domOverlay: { root: $('ui') }, depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha'] } });
+    session = s; roomR = +$('size').value; isAR = true; live = true; document.body.classList.add('live'); poster.g.visible = false;
+    s.addEventListener('end', () => { session = null; hitSource = null; depth.ok = false; depth.info = null; depth.mid = 0; depthQuad.visible = false; goHome() });
+    s.addEventListener('visibilitychange', () => { if (s.visibilityState !== 'visible' && mode === 'play') $('pause').onclick() });
+    await renderer.xr.setSession(s);
+    try { depth.ok = s.depthUsage === 'cpu-optimized' } catch { depth.ok = false }
+    const vs = await s.requestReferenceSpace('viewer');
+    try { hitSource = await s.requestHitTestSource({ space: vs, entityTypes: ['plane', 'point'] }) } catch { hitSource = await s.requestHitTestSource({ space: vs }) }
+    startFloor();
+  } catch (e) { console.error(e); const m = `AR did not start (${e.name || 'error'}). Update Chrome and Google Play Services for AR, allow the camera, then try again.`; if (session) { try { await session.end() } catch {} } goHome(); $('status').textContent = m }
+};
+const look = { yaw: 0, pitch: 0, q: null, y0: null };
+$('practice').onclick = async () => {
+  audioOn(); isAR = false; live = true; poster.g.visible = false; roomR = 3.6; reach.fill(0); floorY = -1.4; origin.set(0, floorY, 0); look.yaw = look.pitch = 0; look.y0 = null; clearCovers(); document.body.classList.add('live');
+  addCover({ c: V(0, floorY + .42, -.95), half: V(.75, .42, .25), yaw: 0 }, true); addCover({ c: V(-1.5, floorY + .45, -2.7), half: V(.8, .45, .35), yaw: .35 }, true); addCover({ c: V(1.6, floorY + .4, -2.3), half: V(.4, .4, .4), yaw: -.3 }, true);
+  newGame();
+  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); if (!live || isAR) { st.getTracks().forEach(t => t.stop()); return } $('cam').srcObject = st; $('cam').hidden = false; await $('cam').play() } catch {}
+};
+function goHome() {
+  if (session) { session.end(); return }
+  live = false; isAR = false; clearFight(); clearCovers(); const st = $('cam').srcObject; if (st) { st.getTracks().forEach(t => t.stop()); $('cam').srcObject = null } $('cam').hidden = true; document.body.classList.remove('live');
+  setMode('home'); poster.g.visible = true; resize(); check(); $('msg').style.opacity = 0; $('hurt').style.opacity = 0; arrows.forEach(a => a.setAttribute('hidden', ''));
+  $('best').textContent = store.get('roomraid-best') ? 'Best score: ' + store.get('roomraid-best') : ''; $('best').hidden = !store.get('roomraid-best');
+}
+async function check() {
+  $('practice').disabled = false; let ok = false; try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar') } catch {}
+  $('play').disabled = !ok; $('status').textContent = ok ? 'Clear about 2 × 2 meters of floor and turn the lights on.' : !isSecureContext ? 'AR needs a secure https link. Open the game from its web address.' : 'AR is not available in this browser. Open this page in Chrome on your Android phone, with Google Play Services for AR installed.';
+}
+addEventListener('deviceorientation', e => {
+  if (e.alpha == null || isAR) return; const r = Math.PI / 180, eu = new THREE.Euler(e.beta * r, e.alpha * r, -e.gamma * r, 'YXZ');
+  look.q = new THREE.Quaternion().setFromEuler(eu).multiply(new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -(screen.orientation?.angle || 0) * r));
+  if (look.y0 === null) { const d = V(0, 0, -1).applyQuaternion(look.q); look.y0 = Math.atan2(-d.x, -d.z) }
+});
+let drag = null; addEventListener('pointerdown', e => { if (!isAR && live && !e.target.closest('button,.sheet')) drag = { id: e.pointerId, x: e.clientX, y: e.clientY } });
+addEventListener('pointermove', e => { if (drag?.id === e.pointerId) { look.yaw -= (drag.x - e.clientX) * -.005; if (!look.q) look.pitch = clamp(look.pitch - (e.clientY - drag.y) * .005, -1.2, 1.2); drag.x = e.clientX; drag.y = e.clientY } }); addEventListener('pointerup', e => { if (drag?.id === e.pointerId) drag = null });
+
+/* ---------- Home picture ---------- */
+const poster = buildRobot(); poster.lift = 1; scene.add(poster.g);
+
+/* ---------- Main loop ---------- */
+let lastT = 0;
+function tick(t, frame) {
+  const dt = Math.min(.05, (t - lastT) / 1000 || 0); lastT = t; let view = null;
+  if (isAR && frame) {
+    const pose = frame.getViewerPose(renderer.xr.getReferenceSpace()); me.tracked = !!pose && !pose.emulatedPosition;
+    if (pose) {
+      view = pose.views[0]; const m = new THREE.Matrix4().fromArray(view.transform.matrix); m.decompose(me.pos, me.quat, tmp); me.proj.fromArray(view.projectionMatrix);
+      const e = view.projectionMatrix; me.dir.set(e[8] / e[0], e[9] / e[5], -1).normalize().applyQuaternion(me.quat); readDepth(frame, view); // exact ray through the crosshair
+    }
+  } else if (live && !isAR) {
+    if (look.q) me.quat.setFromAxisAngle(UP, look.yaw - (look.y0 || 0)).multiply(look.q); else me.quat.setFromEuler(new THREE.Euler(look.pitch, look.yaw, 0, 'YXZ'));
+    me.pos.y = lerp(me.pos.y, ducking ? -.75 : 0, Math.min(1, dt * 10)); me.pos.x = me.pos.z = 0; me.tracked = true; camera.position.copy(me.pos); camera.quaternion.copy(me.quat); me.proj.copy(camera.projectionMatrix); me.dir.set(0, 0, -1).applyQuaternion(me.quat);
+  } else if (!live) {
+    const wide = innerWidth > innerHeight; poster.g.rotation.y = -.5 + Math.sin(t / 1800) * .35; poster.phase = t / 500; poseRobot(poster, .12, 0); camera.position.set(wide ? 0 : -.2, 1.47, wide ? 2.1 : 2.3); camera.rotation.set(-.12, 0, 0);
+  }
+  if (view && $('setup').hidden === false) stepSetup(frame, view);
+  if (mode === 'play') {
+    if (!me.tracked) warn('Tracking lost. Move the phone slowly and point at something with detail.');
+    else {
+      const far = Math.hypot(me.pos.x - origin.x, me.pos.z - origin.z) > TUNE.playRadius && !covers.some(c => Math.hypot(me.pos.x - c.c.x, me.pos.z - c.c.z) < Math.max(c.half.x, c.half.z) + .9);
+      warn(isAR && far ? 'You are leaving your free space. Step back.' : '');
+      if (holding && (holdT -= dt) <= 0) { holdT = .3; shoot() }
+      stepWave(dt); for (const r of [...robots]) stepRobot(r, dt); stepShots(dt);
+    }
+  }
+  if (live) { stepBits(dt); if (gun.visible) stepGun(mode === 'play' ? dt : 0); drawArrows(); if ((sayT -= dt) <= 0) $('msg').style.opacity = 0; game.hurt = Math.max(0, game.hurt - dt * 2.2); $('hurt').style.opacity = game.hurt * .7 }
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(tick); goHome();
+if (location.hash === '#test') window.T = { game, me, robots, shots, covers, look, depth, tick, reach, THREE, spawnRobot, boxFrom, segHit, renderer, get mode() { return mode }, get floorY() { return floorY }, duck(v) { ducking = v }, stop() { renderer.setAnimationLoop(null) } };
+</script>
+</body>
+</html>
